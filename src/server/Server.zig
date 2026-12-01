@@ -1378,6 +1378,7 @@ pub const Worker = struct {
         pub const Session = struct {
             id: [36]u8,
             accept_insecure_certs: bool,
+            sampled_user_agent: ?[:0]const u8,
         };
     };
 
@@ -1428,6 +1429,7 @@ pub const Worker = struct {
                         .id = session.id,
                         .worker = self,
                         .accept_insecure_certs = session.accept_insecure_certs,
+                        .sampled_user_agent = session.sampled_user_agent,
                     } },
                 });
                 defer bidi.deinit();

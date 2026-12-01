@@ -68,7 +68,7 @@ fn new(cmd: *BiDi.Command) !void {
     return cmd.sendResult(.{
         .sessionId = &bidi.session_id.?,
         .capabilities = Capabilities{
-            .userAgent = cmd.bidi.app.config.http_headers.user_agent,
+            .userAgent = bidi.browser.http_client.getUserAgent(),
         },
     });
 }

@@ -24,6 +24,7 @@ const cli = @import("cli.zig");
 const string = @import("string.zig");
 const dump = @import("browser/dump.zig");
 const Mime = @import("browser/Mime.zig");
+const UserAgentPool = @import("UserAgentPool.zig");
 
 const WebBotAuthConfig = @import("network/WebBotAuth.zig").Config;
 const HttpHeader = @import("network/http.zig").Header;
@@ -456,6 +457,7 @@ pub const Commands = cli.Builder(.{
             .{ .name = "http_session_timeout", .type = u32, .default = 60 },
             .{ .name = "remote_allow_origins", .type = []const u8, .multiple = true },
             .{ .name = "disable_metrics", .type = bool },
+            .{ .name = "user_agent_config", .type = ?[]const u8, .path = true },
         },
         .shared_options = CommonOptions,
     },
@@ -560,6 +562,7 @@ mode: Mode,
 command: RunMode,
 exec_name: []const u8,
 http_headers: HttpHeaders,
+user_agent_pool: ?UserAgentPool = null,
 
 fn modeNeedsHttp(mode: Mode) bool {
     return switch (mode) {
@@ -576,6 +579,32 @@ pub fn init(allocator: Allocator, exec_name: []const u8, mode: Mode) !Config {
         .exec_name = exec_name,
         .http_headers = undefined,
     };
+    if (mode == .serve) {
+        const opts = mode.serve;
+        if (opts.user_agent_config) |path| {
+            if (opts.user_agent != null or opts.user_agent_suffix != null) {
+                log.fatal(.app, "invalid argument", .{
+                    .arg = "--user-agent-config",
+                    .hint = "cannot be combined with --user-agent or --user-agent-suffix",
+                });
+                return error.InvalidArgument;
+            }
+            var location: UserAgentPool.LoadLocation = .config;
+            config.user_agent_pool = UserAgentPool.load(allocator, lp.io, path, &location) catch |err| {
+                log.fatal(.app, "load user agent profiles", .{
+                    .path = path,
+                    .location = @tagName(location),
+                    .number = switch (location) {
+                        .config, .dataset => @as(?usize, null),
+                        .profile, .line => |n| n,
+                    },
+                    .err = err,
+                });
+                return error.InvalidArgument;
+            };
+        }
+    }
+    errdefer if (config.user_agent_pool) |*pool| pool.deinit();
     if (modeNeedsHttp(mode)) {
         config.http_headers = try HttpHeaders.init(allocator, &config);
     }
@@ -604,6 +633,7 @@ pub fn init(allocator: Allocator, exec_name: []const u8, mode: Mode) !Config {
 }
 
 pub fn deinit(self: *const Config, allocator: Allocator) void {
+    if (self.user_agent_pool) |*pool| pool.deinit();
     if (modeNeedsHttp(self.mode)) {
         self.http_headers.deinit(allocator);
     }
@@ -849,6 +879,12 @@ pub fn userAgent(self: *const Config) ?[]const u8 {
         inline .serve, .fetch, .mcp, .agent => |opts| opts.user_agent,
         else => null,
     };
+}
+
+pub fn sampleUserAgent(self: *const Config) ?[:0]const u8 {
+    const pool = if (self.user_agent_pool) |*pool| pool else return null;
+    const source: std.Random.IoSource = .{ .io = lp.io };
+    return pool.pick(source.interface());
 }
 
 pub fn locale(self: *const Config) [:0]const u8 {
