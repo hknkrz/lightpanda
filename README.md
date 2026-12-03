@@ -191,6 +191,36 @@ You can start both, CDP and Bidi, with `--protocol webdriver --protocol cdp`
 ./lightpanda serve --obey-robots --log-format pretty  --log-level info --host 127.0.0.1 --port 9222 --protocol webdriver
 ```
 
+#### Configure User-Agent profiles
+
+For local testing, pass `--user-agent-config ./ua.json` to `serve`. Point the
+config at a local `browsers.jsonl` from
+[`fake-useragent` 2.2.0](https://github.com/fake-useragent/fake-useragent).
+Relative dataset paths are resolved from the directory containing the config.
+Lightpanda reads the dataset directly and requires no Python runtime.
+
+```json
+{
+  "dataset": "browsers.jsonl",
+  "profiles": [
+    { "weight": 70, "platforms": ["desktop"], "os": ["Windows"], "browsers": ["Chrome"] },
+    { "weight": 30, "platforms": ["mobile"], "os": ["Android"], "browsers": ["Chrome Mobile"] }
+  ]
+}
+```
+
+Each CDP connection or WebDriver session draws one profile according to its
+relative weight, then keeps one matching User-Agent. Weights must be positive
+integers. Filters are optional and case sensitive. Entries must match all
+supplied filters. Values within a filter list are alternatives. You can also
+filter by `device_brands` and `min_version`.
+
+Invalid inputs or profiles without matches prevent startup. The profile config
+cannot be combined with `--user-agent` or `--user-agent-suffix`.
+
+The selected string is used for HTTP requests and `navigator.userAgent`.
+Client Hints and the browser's other device properties keep their usual values.
+
 ### Agent mode
 
 `lightpanda agent` lets you drive the browser with a native agent. Describe what

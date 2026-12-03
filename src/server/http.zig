@@ -826,9 +826,12 @@ fn newSession(server: *Server, conn: *Connection, req: *Connection.Request) !Ser
         break :blk first_match[0].acceptInsecureCerts orelse false;
     };
 
+    const config = server.app.config;
+    const sampled_user_agent = config.sampleUserAgent();
     const worker = server.spawnWorker(.bidi, .{ .session = .{
         .id = session_id,
         .accept_insecure_certs = accept_insecure_certs,
+        .sampled_user_agent = sampled_user_agent,
     } }) catch |err| {
         log.err(.serve, "worker spawn", .{ .err = err });
         return serveWebDriverError(server, conn, req, "session not created", "failed to start the session");
@@ -863,7 +866,7 @@ fn newSession(server: *Server, conn: *Connection, req: *Connection.Request) !Ser
         .sessionId = &session_id,
         .capabilities = bidi_session.Capabilities{
             .acceptInsecureCerts = accept_insecure_certs,
-            .userAgent = server.app.config.http_headers.user_agent,
+            .userAgent = sampled_user_agent orelse config.http_headers.user_agent,
             .webSocketUrl = url,
         },
     });

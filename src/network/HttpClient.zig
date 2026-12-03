@@ -165,8 +165,11 @@ tls_verify: bool = true,
 // returned to the caller (see Transfer.submit).
 test_fail_submit: if (lp.IS_TEST) ?anyerror else void = if (lp.IS_TEST) null else {},
 
+// One choice per browser. The config owns the string.
+sampled_user_agent: ?[:0]const u8 = null,
+
 // User agent override set via CDP Emulation.setUserAgentOverride.
-// When set, takes precedence over the config's http_headers value.
+// When set, takes precedence over the sampled or configured user agent.
 // Allocated from self.allocator when set, null otherwise.
 user_agent_override: ?[:0]const u8 = null,
 
@@ -214,7 +217,7 @@ robots: RobotsGate,
 cors: CorsGate,
 url_blocklist: ?UrlBlocklist,
 
-pub fn init(self: *Client, app: *lp.App) !void {
+pub fn init(self: *Client, app: *lp.App, sampled_user_agent: ?[:0]const u8) !void {
     const config = app.config;
     const allocator = app.allocator;
 
@@ -245,6 +248,7 @@ pub fn init(self: *Client, app: *lp.App) !void {
         .network = network,
         .allocator = app.allocator,
         .cache = &network.cache,
+        .sampled_user_agent = sampled_user_agent orelse config.sampleUserAgent(),
 
         .use_proxy = http_proxy != null,
         .http_proxy = http_proxy,
@@ -321,7 +325,7 @@ pub fn setUserAgentOverride(self: *Client, ua: []const u8) !void {
     self.user_agent_override = try self.allocator.dupeSentinel(u8, ua, 0);
 }
 
-// Clear any user agent override, restoring the default from config.
+// Clear any user agent override, restoring the browser's baseline.
 pub fn clearUserAgentOverride(self: *Client) void {
     if (self.user_agent_override) |ua| {
         self.allocator.free(ua);
@@ -482,7 +486,7 @@ fn isCrossOriginModeAllowed(transfer: *const Transfer) bool {
 }
 
 pub fn getUserAgent(self: *const Client) [:0]const u8 {
-    return self.user_agent_override orelse self.network.config.http_headers.user_agent;
+    return self.user_agent_override orelse self.sampled_user_agent orelse self.network.config.http_headers.user_agent;
 }
 
 pub fn getAcceptLanguage(self: *const Client) [:0]const u8 {
@@ -4424,6 +4428,8 @@ pub const Transfer = struct {
 
     // The client's baseline headers, added to every request at creation.
     fn seedHeaders(self: *Transfer) !void {
+        // The baseline comes from the config, a validated profile, or an
+        // accepted browser override. Caller-supplied headers go via setHeader.
         for (self.client.baselineHeaders()) |hdr| {
             try self.addHeader(hdr.name, hdr.value, .{ .source = hdr.source });
         }
@@ -5701,6 +5707,30 @@ fn testTransfer(arena: *lp.Arena) Transfer {
         .id = 1,
         .start_time = 0,
     };
+}
+
+test "HttpClient: sampled user agent is a baseline, not a manual override" {
+    const arena = try testing.test_app.arena_pool.acquire(.tiny, "test");
+    defer arena.release();
+
+    var client: Client = undefined;
+    client.network = &testing.test_app.network;
+    client.allocator = testing.allocator;
+    client.accept_language_override = null;
+    client.user_agent_override = null;
+    client.sampled_user_agent = "Mozilla/5.0 Sample";
+    defer client.clearUserAgentOverride();
+
+    var transfer = testTransfer(arena);
+    transfer.client = &client;
+    try transfer.seedHeaders();
+    try transfer.setHeader("User-Agent", "Mozilla/5.0 Manual", .{ .source = .cdp });
+    try testing.expectEqual("Mozilla/5.0 Sample", transfer.findRequestHeader("User-Agent").?);
+
+    try client.setUserAgentOverride("TestBot/1.0");
+    try testing.expectEqual("TestBot/1.0", client.getUserAgent());
+    client.clearUserAgentOverride();
+    try testing.expectEqual("Mozilla/5.0 Sample", client.getUserAgent());
 }
 
 test "HttpClient: Transfer.setHeader replaces by case-insensitive name" {

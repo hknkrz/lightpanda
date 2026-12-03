@@ -138,7 +138,12 @@ pub const Reply = union(enum) {
 // GET /session/{id}); never both.
 pub const Origin = union(enum) {
     socket: posix.socket_t,
-    session: struct { id: [36]u8, worker: *Server.Worker, accept_insecure_certs: bool },
+    session: struct {
+        id: [36]u8,
+        worker: *Server.Worker,
+        accept_insecure_certs: bool,
+        sampled_user_agent: ?[:0]const u8,
+    },
 };
 
 // The fields of a command every message is dispatched by. Command.params
@@ -204,7 +209,9 @@ pub fn init(self: *BiDi, app: *App, inbox: *Inbox, origin: Origin) !void {
     }
     errdefer if (self.link) |l| l.destroy();
 
-    try self.browser.init(app, .{});
+    try self.browser.init(app, .{
+        .sampled_user_agent = if (origin == .session) origin.session.sampled_user_agent else null,
+    });
     errdefer self.browser.deinit();
 
     if (origin == .session and origin.session.accept_insecure_certs) {

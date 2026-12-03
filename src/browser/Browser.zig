@@ -118,6 +118,7 @@ foreground_task_posted: std.atomic.Value(bool) = .init(false),
 
 const InitOpts = struct {
     env: js.Env.InitOpts = .{},
+    sampled_user_agent: ?[:0]const u8 = null,
 };
 
 // Allocate the next frame ID. Wrapping `+%` keeps this safe past 2^32
@@ -151,7 +152,7 @@ pub fn init(self: *Browser, app: *App, opts: InitOpts) !void {
         .watchdog_entry = undefined,
     };
     self.env.protectHeapLimit();
-    try self.http_client.init(app);
+    try self.http_client.init(app, opts.sampled_user_agent);
 
     self.watchdog_entry = .{
         .env = &self.env,
